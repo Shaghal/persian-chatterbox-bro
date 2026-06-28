@@ -4,6 +4,7 @@ import torch
 import soundfile as sf
 from flask import Flask, request, send_file, jsonify
 from typing import Optional
+from flasgger import Swagger
 
 # --- HARD-CODED MONKEYPATCH TO BYPASS LIBRARY BUG ---
 try:
@@ -28,6 +29,7 @@ CACHE_DIR = "./chatterbox_fa_bundle"
 DEFAULT_VOICE_PATH = "./voice_samples/default.wav"
 
 app = Flask(__name__)
+swagger = Swagger(app)
 
 # Global model variable
 model = None
