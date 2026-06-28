@@ -26,7 +26,7 @@ from chatterbox.mtl_tts import ChatterboxMultilingualTTS
 # Configuration
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 CACHE_DIR = "./chatterbox_fa_bundle"
-DEFAULT_VOICE_PATH = "./voice_samples/Recording.m4a"
+DEFAULT_VOICE_PATH = "./voice_samples/default.m4a"
 
 app = Flask(__name__)
 swagger = Swagger(app)
@@ -62,14 +62,6 @@ def get_speaker_params(voice_sample_path: Optional[str] = None) -> dict:
     else:
         print("[INFO] No voice sample found. Using standard TTS.")
         return {}
-
-    # In a real implementation, we would call the model to get embeddings here.
-    # For now, we return the path/info that the generate method needs.
-    # Depending on Chatterbox version, this might be:
-    # return {"speaker_audio": target_path} 
-    # or we extract it first:
-    # embedding = model.get_speaker_embedding(target_path)
-    # return {"speaker_embedding": embedding}
     
     return {"audio_prompt_path": target_path}
 
@@ -131,24 +123,30 @@ def tts_endpoint():
     text = None
     voice_sample_path = None
     
+    # Defaults
+    temperature = 0.8
+    exaggeration = 0.5
+    cfg_weight = 0.5
+    repetition_penalty = 2.0
+    top_p = 1.0
+    min_p = 0.05
+
     # Handle Multipart (Form Data) or JSON
     if request.content_type and 'multipart/form-data' in request.content_type:
         text = request.form.get('text')
         voice_file = request.files.get('voice_sample')
         if voice_file:
-            # Save uploaded file to a temporary location for the model to read
             temp_path = f"/tmp/tts_voice_{os.urandom(4).hex()}.wav"
             voice_file.save(temp_path)
             voice_sample_path = temp_path
         
-        # Extract optional tuning parameters from form data
         try:
-            temperature = float(request.form.get('temperature', 0.8))
-            exaggeration = float(request.form.get('exaggeration', 0.5))
-            cfg_weight = float(request.form.get('cfg_weight', 0.5))
-            repetition_penalty = float(request.form.get('repetition_penalty', 2.0))
-            top_p = float(request.form.get('top_p', 1.0))
-            min_p = float(request.form.get('min_p', 0.05))
+            if 'temperature' in request.form: temperature = float(request.form['temperature'])
+            if 'exaggeration' in request.form: exaggeration = float(request.form['exaggeration'])
+            if 'cfg_weight' in request.form: cfg_weight = float(request.form['cfg_weight'])
+            if 'repetition_penalty' in request.form: repetition_penalty = float(request.form['repetition_penalty'])
+            if 'top_p' in request.form: top_p = float(request.form['top_p'])
+            if 'min_p' in request.form: min_p = float(request.form['min_p'])
         except ValueError:
             return jsonify({"error": "Invalid numeric parameter provided"}), 400
 
@@ -156,31 +154,25 @@ def tts_endpoint():
         data = request.get_json()
         if data:
             text = data.get('text')
-            # Extract optional tuning parameters from JSON body
-            temperature = float(data.get('temperature', 0.8))
-            exaggeration = float(data.get('exaggeration', 0.5))
-            cfg_weight = float(data.get('cfg_weight', 0.5))
-            repetition_penalty = float(data.get('repetition_penalty', 2.0))
-            top_p = float(data.get('top_p', 1.0))
-            min_p = float(data.get('min_p', 0.05))
+            try:
+                temperature = float(data.get('temperature', 0.8))
+                exaggeration = float(data.get('exaggeration', 0.5))
+                cfg_weight = float(data.get('cfg_weight', 0.5))
+                repetition_penalty = float(data.get('repetition_penalty', 2.0))
+                top_p = float(data.get('top_p', 1.0))
+                min_p = float(data.get('min_p', 0.05))
+            except ValueError:
+                 return jsonify({"error": "Invalid numeric parameter provided"}), 400
         else:
-            temperature = 0.8
-            exaggeration = 0.5
-            cfg_weight = 0.5
-            repetition_penalty = 2.0
-            top_p = 1.0
-            min_p = 0.05
+            pass # already set to defaults
 
     if not text or not text.strip():
         return jsonify({"error": "Text cannot be empty"}), 400
 
     try:
         print(f"[FLOW] Generating for: {text}")
-        
-        # Get speaker parameters with fallback logic
         speaker_kwargs = get_speaker_params(voice_sample_path)
         
-        # Merge generation kwargs
         gen_kwargs = {
             "text": text,
             "language_id": None,
@@ -199,17 +191,13 @@ def tts_endpoint():
         sf.write(buf, wav.squeeze().cpu().numpy(), model.sr, format="WAV")
         buf.seek(0)
         
-        # Cleanup temp file if created
         if voice_sample_path and voice_sample_path.startswith("/tmp/"):
-            try:
-                os.remove(voice_sample_path)
-            except Exception as e:
-                print(f"[WARNING] Failed to cleanup temp file {voice_sample_path}: {e}")
+            try: os.remove(voice_sample_path)
+            except: pass
 
         return send_file(buf, mimetype='audio/wav')
     except Exception as e:
         print(f"[ERROR] Generation failed: {e}")
-        # Cleanup temp file on error too
         if voice_sample_path and voice_sample_path.startswith("/tmp/"):
             try: os.remove(voice_sample_path)
             except: pass
