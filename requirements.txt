@@ -1,8 +1,8 @@
+fastapi
+uvicorn
 chatterbox-tts
 huggingface_hub
 safetensors
 soundfile
 torch
-fastapi
-uvicorn
 pydantic
