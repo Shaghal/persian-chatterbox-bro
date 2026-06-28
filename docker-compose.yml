@@ -1,0 +1,31 @@
+# docker-compose.yml
+
+version: '3.8'
+
+services:
+  tts-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: persian-bro-api
+    ports:
+      - "8000:8000"
+    volumes:
+      # Persist the model bundle and voice samples so they aren't re-downloaded/re-created every time.
+      # This assumes the local folder structure matches what the app expects.
+      - ./chatterbox_fa_bundle:/app/chatterbox_fa_bundle
+      - ./voice_samples:/app/voice_samples
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    restart: unless-stopped
+    environment:
+      - PYTHONUNBUFFERED=1
+
+volumes:
+  chatterbox_fa_bundle:
+  voice_samples:
