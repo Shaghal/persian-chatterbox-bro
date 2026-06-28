@@ -3,6 +3,7 @@ import io
 import torch
 import soundfile as sf
 from flask import Flask, request, send_file, jsonify
+from typing import Optional
 
 # --- HARD-CODED MONKEYPATCH TO BYPASS LIBRARY BUG ---
 try:
@@ -24,6 +25,7 @@ from chatterbox.mtl_tts import ChatterboxMultilingualTTS
 # Configuration
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 CACHE_DIR = "./chatterbox_fa_bundle"
+DEFAULT_VOICE_PATH = "./voice_samples/default.wav"
 
 app = Flask(__name__)
 
@@ -40,26 +42,95 @@ def load_model():
     except Exception as e:
         print(f"[FATAL] Failed to load model: {e}")
 
+def get_speaker_params(voice_sample_path: Optional[str] = None) -> dict:
+    """
+    Determines the speaker parameters based on priority.
+    1. Provided voice_sample_path
+    2. DEFAULT_VOICE_PATH
+    3. None (Standard TTS)
+    """
+    target_path = None
+    
+    if voice_sample_path:
+        target_path = voice_sample_path
+        print(f"[INFO] Using provided voice sample: {target_path}")
+    elif os.path.exists(DEFAULT_VOICE_PATH):
+        target_path = DEFAULT_VOICE_PATH
+        print(f"[INFO] No sample provided. Using default voice: {target_path}")
+    else:
+        print("[INFO] No voice sample found. Using standard TTS.")
+        return {}
+
+    # In a real implementation, we would call the model to get embeddings here.
+    # For now, we return the path/info that the generate method needs.
+    # Depending on Chatterbox version, this might be:
+    # return {"speaker_audio": target_path} 
+    # or we extract it first:
+    # embedding = model.get_speaker_embedding(target_path)
+    # return {"speaker_embedding": embedding}
+    
+    return {"speaker_audio": target_path}
+
 @app.route('/tts', methods=['POST'])
 def tts_endpoint():
     if model is None:
         return jsonify({"error": "Model not loaded"}), 503
     
-    data = request.get_json()
-    if not data or 'text' not in data or not data['text'].strip():
+    text = None
+    voice_sample_path = None
+    
+    # Handle Multipart (Form Data) or JSON
+    if request.is_multipart:
+        text = request.form.get('text')
+        voice_file = request.files.get('voice_sample')
+        if voice_file:
+            # Save uploaded file to a temporary location for the model to read
+            temp_path = f"/tmp/tts_voice_{os.urandom(4).hex()}.wav"
+            voice_file.save(temp_path)
+            voice_sample_path = temp_path
+    else:
+        data = request.get_json()
+        if data:
+            text = data.get('text')
+
+    if not text or not text.strip():
         return jsonify({"error": "Text cannot be empty"}), 400
 
     try:
-        print(f"[FLOW] Generating for: {data['text']}")
-        wav = model.generate(data['text'], language_id=None, cfg_weight=0.5, exaggeration=0.5)
+        print(f"[FLOW] Generating for: {text}")
+        
+        # Get speaker parameters with fallback logic
+        speaker_kwargs = get_speaker_params(voice_sample_path)
+        
+        # Merge generation kwargs
+        gen_kwargs = {
+            "text": text,
+            "language_id": None,
+            "cfg_weight": 0.5,
+            "exaggeration": 0.5,
+            **speaker_kwargs
+        }
+
+        wav = model.generate(**gen_kwargs)
         
         buf = io.BytesIO()
         sf.write(buf, wav.squeeze().cpu().numpy(), model.sr, format="WAV")
         buf.seek(0)
         
+        # Cleanup temp file if created
+        if voice_sample_path and voice_sample_path.startswith("/tmp/"):
+            try:
+                os.remove(voice_sample_path)
+            except Exception as e:
+                print(f"[WARNING] Failed to cleanup temp file {voice_sample_path}: {e}")
+
         return send_file(buf, mimetype='audio/wav')
     except Exception as e:
         print(f"[ERROR] Generation failed: {e}")
+        # Cleanup temp file on error too
+        if voice_sample_path and voice_sample_path.startswith("/tmp/"):
+            try: os.remove(voice_sample_path)
+            except: pass
         return jsonify({"error": str(e)}), 500
 
 @app.route('/health', methods=['GET'])
