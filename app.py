@@ -71,7 +71,7 @@ def get_speaker_params(voice_sample_path: Optional[str] = None) -> dict:
     # embedding = model.get_speaker_embedding(target_path)
     # return {"speaker_embedding": embedding}
     
-    return {"speaker_audio": target_path}
+    return {"audio_prompt_path": target_path}
 
 @app.route('/tts', methods=['POST'])
 def tts_endpoint():
