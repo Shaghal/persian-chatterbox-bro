@@ -108,7 +108,7 @@ def tts_endpoint():
     voice_sample_path = None
     
     # Handle Multipart (Form Data) or JSON
-    if request.is_multipart:
+    if request.content_type and 'multipart/form-data' in request.content_type:
         text = request.form.get('text')
         voice_file = request.files.get('voice_sample')
         if voice_file:
