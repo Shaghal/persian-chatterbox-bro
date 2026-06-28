@@ -75,6 +75,37 @@ def get_speaker_params(voice_sample_path: Optional[str] = None) -> dict:
 
 @app.route('/tts', methods=['POST'])
 def tts_endpoint():
+    """
+    Generate Persian TTS audio.
+
+    ---
+    description: Generates speech from text using the Chatterbox model. Supports voice cloning via uploaded WAV files.
+    parameters:
+      in: body
+      name: request
+      schema:
+        type: object
+        properties:
+          text:
+            type: string
+            description: The Persian text to convert to speech.
+          voice_sample:
+            type: string
+            format: binary
+            description: Optional WAV file for voice cloning.
+    responses:
+      200:
+        description: Successful audio generation.
+        content:
+          audio/wav:
+            schema:
+              type: string
+              format: binary
+      400:
+        description: Invalid input (e.g., empty text).
+      503:
+        description: Model not loaded.
+    """
     if model is None:
         return jsonify({"error": "Model not loaded"}), 503
     
@@ -137,6 +168,24 @@ def tts_endpoint():
 
 @app.route('/health', methods=['GET'])
 def health():
+    """
+    Check API health status.
+
+    ---
+    description: Returns the current status of the API and whether the model is loaded.
+    responses:
+      200:
+        description: Health check successful.
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                status:
+                  type: string
+                model_loaded:
+                  type: boolean
+    """
     return jsonify({"status": "ok", "model_loaded": model is not None})
 
 if __name__ == '__main__':
