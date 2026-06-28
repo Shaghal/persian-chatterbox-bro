@@ -6,3 +6,4 @@ safetensors
 soundfile
 torch
 pydantic
+flask

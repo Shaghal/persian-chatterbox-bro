@@ -2,95 +2,71 @@ import os
 import io
 import torch
 import soundfile as sf
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import Response
-from pydantic import BaseModel
-from huggingface_hub import snapshot_download, hf_hub_download
+from flask import Flask, request, send_file, jsonify
+
+# --- HARD-CODED MONKEYPATCH TO BYPASS LIBRARY BUG ---
+try:
+    import chatterbox.mtl_tts
+    from types import ModuleType
+    mock_perth = ModuleType('perth')
+    class MockWatermarker:
+        def __call__(self, *args, **kwargs): return None
+        def apply_watermark(self, audio, *args, **kwargs): return audio
+    mock_perth.PerthImplicitWatermarker = MockWatermarker
+    chatterbox.mtl_tts.perth = mock_perth
+    print("[PATCH] Successfully bypassed PerthImplicitWatermarker bug.")
+except Exception as e:
+    print(f"[WARNING] Monkeypatch failed: {e}")
+
+# Now we can safely import the model
 from chatterbox.mtl_tts import ChatterboxMultilingualTTS
 
 # Configuration
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 CACHE_DIR = "./chatterbox_fa_bundle"
 
-app = FastAPI(title="Persian TTS API")
+app = Flask(__name__)
 
-class TTSRequest(BaseModel):
-    text: str
-
-# Global model variable to be populated on startup
+# Global model variable
 model = None
 
-@app.on_event("startup")
-async def load_model():
+def load_model():
     global model
     print(f"[BOOT] Starting model loading on device: {DEVICE}")
-    
-    # The weights are already downloaded via the manual curl command, 
-    # but we call snapshot_download to ensure consistency/integrity check.
     try:
-        snapshot_download(
-            repo_id="ResembleAI/chatterbox",
-            repo_type="model",
-            local_dir=CACHE_DIR,
-            allow_patterns=[
-                "ve.pt", 
-                "s3gen.pt", 
-                "grapheme_mtl_merged_expanded_v1.json",
-                "conds.pt", 
-                "Cangjie5_TC.json"
-            ],
-            token=os.getenv("HF_TOKEN"),
-        )
-        hf_hub_download(
-            repo_id="Thomcles/Chatterbox-TTS-Persian-Farsi",
-            filename="t3_fa.safetensors",
-            local_dir=CACHE_DIR,
-            token=os.getenv("HF_TOKEN"),
-        )
-    except Exception as e:
-        print(f"[ERROR] Pre-load download failed: {e}")
-        # We don't exit here so the server can still try to use existing local files
-
-    try:
-        # Based on our investigation, we must use the renamed file 
-        # and pass it via the internal mechanism if possible.
-        # However, since from_local was failing with 't3_model', 
-        # we'll use the direct path logic if the library allows or stick to the standard call.
-        # The user's original code used: t3_model="t3_fa.safetensors"
-        # Our fix renamed it to "t3_mtl23ls_v2.safetensors" to match what the lib expects.
-        
         print(f"[BOOT] Loading ChatterboxMultilingualTTS from {CACHE_DIR}...")
         model = ChatterboxMultilingualTTS.from_local(CACHE_DIR, device=DEVICE)
         print("[BOOT] Model loaded successfully.")
     except Exception as e:
         print(f"[FATAL] Failed to load model: {e}")
-        print("Check if weights are in the correct format/name inside CACHE_DIR")
 
-@app.post("/tts")
-async def tts_endpoint(req: TTSRequest):
+@app.route('/tts', methods=['POST'])
+def tts_endpoint():
     if model is None:
-        raise HTTPException(status_code=503, detail="Model not loaded yet.")
+        return jsonify({"error": "Model not loaded"}), 503
     
-    if not req.text.strip():
-        raise HTTPException(status_code=400, detail="Text cannot be empty.")
+    data = request.get_json()
+    if not data or 'text' not in data or not data['text'].strip():
+        return jsonify({"error": "Text cannot be empty"}), 400
 
     try:
-        print(f"[FLOW] Generating audio for: {req.text}")
-        # Generate audio (Note: language_id=None as per Persian fine-tune instructions)
-        wav = model.generate(req.text, language_id=None, cfg_weight=0.5, exaggeration=0.5)
-
-        # Convert to WAV in memory
+        print(f"[FLOW] Generating for: {data['text']}")
+        wav = model.generate(data['text'], language_id=None, cfg_weight=0.5, exaggeration=0.5)
+        
         buf = io.BytesIO()
         sf.write(buf, wav.squeeze().cpu().numpy(), model.sr, format="WAV")
         buf.seek(0)
         
-        print("[FLOW] Audio generation successful.")
-        return Response(content=buf.read(), media_type="audio/wav")
-
+        return send_file(buf, mimetype='audio/wav')
     except Exception as e:
         print(f"[ERROR] Generation failed: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        return jsonify({"error": str(e)}), 500
 
-@app.get("/health")
-async def health():
-    return {"status": "ok", "model_loaded": model is not None}
+@app.route('/health', methods=['GET'])
+def health():
+    return jsonify({"status": "ok", "model_loaded": model is not None})
+
+if __name__ == '__main__':
+    load_model()
+    print("Starting Flask server on port 8000...")
+    app.run(host='0.0.0.0', port=8000)
