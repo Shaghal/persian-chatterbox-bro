@@ -36,22 +36,18 @@ The server will start on `http://localhost:8000`.
 ## 🛠 API Documentation
 
 ### **1. Generate Speech (TTS)**
-Converts Persian text into a WAV audio file.
+Converts Persian text into a WAV audio file, optionally using a voice sample for cloning.
 
 **Endpoint:** `POST /tts`  
-**Content-Type:** `application/json`
+**Content-Type:** `application/json` OR `multipart/form-data`
 
+#### **Option A: Standard TTS (JSON)**
 **Request Body Example:**
 ```json
 {
   "text": "سلام، خوش آمدید به دنیای هوش مصنوعی."
 }
 ```
-
-**Response:**
-*   **Status**: `200 OK`
-*   **Body**: Raw binary audio data (`audio/wav`).
-
 **Example via cURL:**
 ```bash
 curl -X POST http://localhost:8000/tts \
@@ -59,6 +55,21 @@ curl -X POST http://localhost:8000/tts \
      -d '{"text": "سلام، خوش آمدید."}' \
      --output output.wav
 ```
+
+#### **Option B: Voice Cloning (Multipart)**
+Upload a `.wav` sample to make the speech sound like that specific voice. The API follows this priority: 1. Uploaded file $\rightarrow$ 2. `voice_samples/default.wav` $\rightarrow$ 3. Standard TTS.
+
+**Example via cURL:**
+```bash
+curl -X POST http://localhost:8000/tts \
+     -F "text=سلام، من دارم با صدای شما صحبت می‌کنم." \
+     -F "voice_sample=@path/to/your_voice_sample.wav" \
+     --output cloned_output.wav
+```
+
+**Response:**
+*   **Status**: `200 OK`
+*   **Body**: Raw binary audio data (`audio/wav`).
 
 ### **2. Health Check**
 Check if the server and model are ready.
@@ -80,6 +91,7 @@ Check if the server and model are ready.
 - `run_api.sh`: Helper script to launch the server.
 - `.env`: Environment variables (Secrets).
 - `requirements.txt`: Python dependencies.
+- `voice_samples/`: Directory for default or stored voice samples.
 
 ## ⚠️ Troubleshooting
 - **Model Loading**: The first startup takes time as it loads ~2GB of weights into memory.
