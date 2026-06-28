@@ -81,26 +81,21 @@ def tts_endpoint():
     ---
     description: Generates speech from text using the Chatterbox model. Supports voice cloning via uploaded WAV files.
     parameters:
-      in: body
-      name: request
-      schema:
-        type: object
-        properties:
-          text:
-            type: string
-            description: The Persian text to convert to speech.
-          voice_sample:
-            type: string
-            format: binary
-            description: Optional WAV file for voice cloning.
+      - name: text
+        in: formData
+        description: The Persian text to convert to speech.
+        required: true
+        type: string
+      - name: voice_sample
+        in: formData
+        description: Optional WAV file for voice cloning.
+        type: file
     responses:
       200:
         description: Successful audio generation.
-        content:
-          audio/wav:
-            schema:
-              type: string
-              format: binary
+        schema:
+          type: string
+          format: binary
       400:
         description: Invalid input (e.g., empty text).
       503:
