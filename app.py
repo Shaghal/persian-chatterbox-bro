@@ -26,7 +26,7 @@ from chatterbox.mtl_tts import ChatterboxMultilingualTTS
 # Configuration
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 CACHE_DIR = "./chatterbox_fa_bundle"
-DEFAULT_VOICE_PATH = "./voice_samples/default.wav"
+DEFAULT_VOICE_PATH = "./voice_samples/Recording.m4a"
 
 app = Flask(__name__)
 swagger = Swagger(app)
@@ -79,7 +79,7 @@ def tts_endpoint():
     Generate Persian TTS audio.
 
     ---
-    description: Generates speech from text using the Chatterbox model. Supports voice cloning via uploaded WAV files.
+    description: Generates speech from text using the Chatterbox model. Supports voice cloning via uploaded WAV files and fine-grained audio parameter tuning.
     parameters:
       - name: text
         in: formData
@@ -90,6 +90,30 @@ def tts_endpoint():
         in: formData
         description: Optional WAV file for voice cloning.
         type: file
+      - name: temperature
+        in: formData
+        description: Controls randomness (default 0.8).
+        type: number
+      - name: exaggeration
+        in: formData
+        description: Adjusts prosody intensity (default 0.5).
+        type: number
+      - name: cfg_weight
+        in: formData
+        description: Classifier-Free Guidance scale (default 0.5).
+        type: number
+      - name: repetition_penalty
+        in: formData
+        description: Penalizes repeated patterns (default 2.0).
+        type: number
+      - name: top_p
+        in: formData
+        description: Nucleus sampling threshold (default 1.0).
+        type: number
+      - name: min_p
+        in: formData
+        description: Minimum probability threshold (default 0.05).
+        type: number
     responses:
       200:
         description: Successful audio generation.
@@ -97,7 +121,7 @@ def tts_endpoint():
           type: string
           format: binary
       400:
-        description: Invalid input (e.g., empty text).
+        description: Invalid input (e.g., empty text or invalid numbers).
       503:
         description: Model not loaded.
     """
@@ -116,10 +140,36 @@ def tts_endpoint():
             temp_path = f"/tmp/tts_voice_{os.urandom(4).hex()}.wav"
             voice_file.save(temp_path)
             voice_sample_path = temp_path
+        
+        # Extract optional tuning parameters from form data
+        try:
+            temperature = float(request.form.get('temperature', 0.8))
+            exaggeration = float(request.form.get('exaggeration', 0.5))
+            cfg_weight = float(request.form.get('cfg_weight', 0.5))
+            repetition_penalty = float(request.form.get('repetition_penalty', 2.0))
+            top_p = float(request.form.get('top_p', 1.0))
+            min_p = float(request.form.get('min_p', 0.05))
+        except ValueError:
+            return jsonify({"error": "Invalid numeric parameter provided"}), 400
+
     else:
         data = request.get_json()
         if data:
             text = data.get('text')
+            # Extract optional tuning parameters from JSON body
+            temperature = float(data.get('temperature', 0.8))
+            exaggeration = float(data.get('exaggeration', 0.5))
+            cfg_weight = float(data.get('cfg_weight', 0.5))
+            repetition_penalty = float(data.get('repetition_penalty', 2.0))
+            top_p = float(data.get('top_p', 1.0))
+            min_p = float(data.get('min_p', 0.05))
+        else:
+            temperature = 0.8
+            exaggeration = 0.5
+            cfg_weight = 0.5
+            repetition_penalty = 2.0
+            top_p = 1.0
+            min_p = 0.05
 
     if not text or not text.strip():
         return jsonify({"error": "Text cannot be empty"}), 400
@@ -134,8 +184,12 @@ def tts_endpoint():
         gen_kwargs = {
             "text": text,
             "language_id": None,
-            "cfg_weight": 0.5,
-            "exaggeration": 0.5,
+            "temperature": temperature,
+            "exaggeration": exaggeration,
+            "cfg_weight": cfg_weight,
+            "repetition_penalty": repetition_penalty,
+            "top_p": top_p,
+            "min_p": min_p,
             **speaker_kwargs
         }
 
